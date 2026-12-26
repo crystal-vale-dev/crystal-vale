@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal Vale — Open World</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1e2d;font-family:Georgia,'Times New Roman',serif}
+  #game{display:block;width:100vw;height:100vh}
+  #hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+  .panel{background:rgba(10,25,40,.55);border:1px solid rgba(255,255,255,.25);border-radius:12px;backdrop-filter:blur(4px)}
+  #quest{position:absolute;top:16px;left:16px;padding:12px 16px;max-width:320px}
+  #quest h1{margin:0 0 4px;font-size:22px;letter-spacing:1px;color:#ffe9a8}
+  #quest p{margin:2px 0;font-size:14px;line-height:1.45;color:#eaf4ff}
+  #stats{position:absolute;top:16px;right:16px;padding:12px 16px;text-align:right;font-size:16px}
+  #stats .big{font-size:26px;color:#9be7ff}
+  #staminaWrap{width:180px;height:10px;background:rgba(255,255,255,.18);border-radius:6px;margin-top:8px;overflow:hidden}
+  #stamina{height:100%;width:100%;background:linear-gradient(90deg,#7CFC9B,#d8ffb0);border-radius:6px}
+  #minimap{position:absolute;right:16px;bottom:16px;border-radius:12px;border:1px solid rgba(255,255,255,.35)}
+  #hint{position:absolute;left:16px;bottom:16px;padding:9px 14px;font-size:13px;color:#dcecff}
+  #banner{position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:14px 30px;font-size:30px;color:#ffe9a8;
+          opacity:0;transition:opacity .5s;text-align:center;letter-spacing:1px}
+  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(6,18,32,.25),rgba(6,18,32,.72));color:#fff}
+  #card{text-align:center;padding:36px 52px;max-width:560px}
+  #card h1{margin:0;font-size:52px;color:#ffe9a8;letter-spacing:3px;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+  #card h2{margin:6px 0 16px;font-weight:normal;font-size:18px;color:#bfe3ff;letter-spacing:4px}
+  #card p{font-size:16px;line-height:1.6;color:#eaf4ff}
+  #startBtn{pointer-events:auto;cursor:pointer;margin-top:14px;padding:14px 44px;font-size:20px;font-family:inherit;
+            color:#123;background:linear-gradient(180deg,#ffe9a8,#ffc95e);border:none;border-radius:999px;
+            box-shadow:0 6px 24px rgba(255,201,94,.45)}
+  #startBtn:hover{filter:brightness(1.07)}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div id="quest" class="panel">
+    <h1>✦ Crystal Vale</h1>
+    <p id="questText">The twelve Sky Crystals have scattered across the vale — forest, lake, desert, snowpeak and village. Gather them all to restore the dawn.</p>
+  </div>
+  <div id="stats" class="panel">
+    <div>💎 <span class="big" id="crystals">0 / 12</span></div>
+    <div>⏱ <span id="time">0:00</span></div>
+    <div id="staminaWrap"><div id="stamina"></div></div>
+  </div>
+  <canvas id="minimap" width="168" height="168"></canvas>
+  <div id="hint" class="panel">WASD / Arrows — move &nbsp;·&nbsp; Shift — sprint &nbsp;·&nbsp; Click — walk there</div>
+  <div id="banner" class="panel"></div>
+</div>
+<div id="overlay">
+  <div id="card" class="panel">
+    <h1>CRYSTAL VALE</h1>
+    <h2>AN OPEN-WORLD QUEST</h2>
+    <p>Explore a living vale of pine forests, a mirror lake, golden dunes,
+       a snow-capped peak and a lantern-lit village. Find all
+       <b>12 Sky Crystals</b> before the light fades.</p>
+    <button id="startBtn">▶ &nbsp;Begin the Quest</button>
+  </div>
+</div>
+<script>
+'use strict';
+/* Crystal Vale — a single-file open-world exploration game.
+   Original code and art, drawn entirely with Canvas 2D. */
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const mm = document.getElementById('minimap'), mmx = mm.getContext('2d');
+let W = 0, H = 0;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+/* ---------- deterministic world generation ---------- */
+let seed = 20261226;
+function rnd(){ seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+function rr(a,b){ return a + rnd() * (b - a); }
+const WORLD = 2600;
+const lake   = { x: 1850, y: 650,  r: 330 };
+const desert = { x: 480,  y: 2050, r: 560 };
+const snow   = { x: 2150, y: 2050, r: 520 };
+const village= { x: 1300, y: 1350, r: 300 };
+const dist = (x,y,c) => Math.hypot(x-c.x, y-c.y);
+
+const trees=[], rocks=[], houses=[], flowers=[], cacti=[], pines=[], lamps=[];
+for (let i=0;i<900;i++){
+  const x=rr(40,WORLD-40), y=rr(40,WORLD-40);
+  if (dist(x,y,lake)<lake.r+30 || dist(x,y,village)<village.r) continue;
+  if (dist(x,y,desert)<desert.r){ if (rnd()<.25) cacti.push({x,y,s:rr(.8,1.4)}); continue; }
+  if (dist(x,y,snow)<snow.r){ if (rnd()<.6) pines.push({x,y,s:rr(.9,1.6)}); continue; }
+  trees.push({x,y,s:rr(.8,1.7),hue:rr(95,150)});
+}
+for (let i=0;i<160;i++){ const x=rr(40,WORLD-40),y=rr(40,WORLD-40);
+  if (dist(x,y,lake)>lake.r+10) rocks.push({x,y,s:rr(.6,1.8),a:rr(0,6.28)}); }
+for (let i=0;i<700;i++){ const x=rr(30,WORLD-30),y=rr(30,WORLD-30);
+  if (dist(x,y,lake)>lake.r+16 && dist(x,y,desert)>desert.r*.8 && dist(x,y,snow)>snow.r*.8)
+    flowers.push({x,y,c:['#ffd166','#ff8fab','#c3a6ff','#ffffff','#ff9f6e'][i%5]}); }
+for (let i=0;i<14;i++){
+  const a=i/14*Math.PI*2, rad=rr(90,240);
+  houses.push({x:village.x+Math.cos(a)*rad, y:village.y+Math.sin(a)*rad*.8,
+               w:rr(64,96), h:rr(52,72), roof:['#b5523c','#8c4a6b','#3c6e91','#a8763e'][i%4]});
+}
+for (let i=0;i<10;i++){ const a=i/10*Math.PI*2;
+  lamps.push({x:village.x+Math.cos(a)*150, y:village.y+Math.sin(a)*120}); }
+
+/* crystals: spread across every biome */
+const crystalSpots=[[420,420],[900,300],[1850,650],[2380,420],[300,1300],[1300,1350],
+                    [2150,2050],[480,2050],[1050,2250],[1650,1700],[700,900],[2350,1400]];
+let crystals = crystalSpots.map(([x,y],i)=>({x,y,got:false,phase:i*1.3}));
+
+/* ---------- player & state ---------- */
+const player = { x:1300, y:1650, vx:0, vy:0, face:1, step:0, stamina:1 };
+let keys={}, target=null, started=false, finished=false, t0=0, elapsed=0, found=0;
+const particles=[];
+addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true; if(e.key===' ')e.preventDefault(); });
+addEventListener('keyup',  e=>{ keys[e.key.toLowerCase()]=false; });
+cv.addEventListener('pointerdown',e=>{
+  if(!started||finished) return;
+  target={ x: player.x + (e.clientX-W/2), y: player.y + (e.clientY-H/2) };
+});
+document.getElementById('startBtn').onclick=()=>{
+  document.getElementById('overlay').style.display='none';
+  started=true; t0=performance.now();
+  banner('✦ Find the 12 Sky Crystals ✦');
+};
+function banner(text){
+  const b=document.getElementById('banner'); b.textContent=text; b.style.opacity=1;
+  clearTimeout(b._t); b._t=setTimeout(()=>b.style.opacity=0,2600);
+}
+function burst(x,y,color){
+  for(let i=0;i<26;i++){ const a=rr(0,6.28),v=rr(40,190);
+    particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,life:1,color}); }
+}
+function fmt(s){ return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'); }
+
+/* ---------- update ---------- */
+function update(dt){
+  if(!started||finished) return;
+  elapsed=(performance.now()-t0)/1000;
+  let dx=0,dy=0;
+  if(keys['a']||keys['arrowleft'])dx-=1;
+  if(keys['d']||keys['arrowright'])dx+=1;
+  if(keys['w']||keys['arrowup'])dy-=1;
+  if(keys['s']||keys['arrowdown'])dy+=1;
+  if(dx||dy) target=null;
+  else if(target){
+    const tx=target.x-player.x, ty=target.y-player.y, d=Math.hypot(tx,ty);
+    if(d<14) target=null; else { dx=tx/d; dy=ty/d; }
+  }
+  const sprint=(keys['shift'])&&player.stamina>0.02&&(dx||dy);
+  player.stamina=Math.max(0,Math.min(1,player.stamina+(sprint?-dt*.32:dt*.18)));
+  const inLake=dist(player.x,player.y,lake)<lake.r;
+  const speed=(sprint?330:205)*(inLake?.55:1);
+  const len=Math.hypot(dx,dy)||1;
+  player.vx=dx/len*speed; player.vy=dy/len*speed;
+  if(dx||dy){
+    player.x=Math.max(30,Math.min(WORLD-30,player.x+player.vx*dt));
+    player.y=Math.max(30,Math.min(WORLD-30,player.y+player.vy*dt));
+    if(dx) player.face=dx>0?1:-1;
+    player.step+=dt*(sprint?13:9);
+    if(Math.random()<.35) particles.push({x:player.x+rr(-8,8),y:player.y+16,
+      vx:rr(-14,14),vy:rr(-26,-6),life:.6,color:'rgba(255,255,255,.8)'});
+  }
+  for(const c of crystals){
+    if(!c.got && Math.hypot(c.x-player.x,c.y-player.y)<44){
+      c.got=true; found++; burst(c.x,c.y,'#9be7ff');
+      document.getElementById('crystals').textContent=found+' / 12';
+      if(found===12){ finished=true; settle(); }
+      else banner('💎 Crystal '+found+' of 12');
+    }
+  }
+  document.getElementById('time').textContent=fmt(elapsed);
+  document.getElementById('stamina').style.width=(player.stamina*100)+'%';
+}
+function settle(){
+  const ov=document.getElementById('overlay'), card=document.getElementById('card');
+  const rank = elapsed<180?'S — Dawnbringer':elapsed<300?'A — Vale Guardian':elapsed<480?'B — Wanderer':'C — Dreamer';
+  card.innerHTML='<h1>✦ DAWN RESTORED ✦</h1><h2>QUEST COMPLETE</h2>'+
+    '<p>All 12 Sky Crystals gathered in <b>'+fmt(elapsed)+'</b>.<br>Rank: <b>'+rank+'</b></p>'+
+    '<button id="startBtn" onclick="location.reload()">↻ &nbsp;Play Again</button>';
+  ov.style.display='flex';
+  for(let i=0;i<6;i++) setTimeout(()=>burst(player.x+rr(-160,160),player.y+rr(-160,60),
+    ['#ffe9a8','#9be7ff','#ff8fab'][i%3]),i*220);
+}
+
+/* ---------- drawing ---------- */
+function ground(camX,camY){
+  ctx.fillStyle='#5da85c'; ctx.fillRect(0,0,W,H);
+  /* soft biome blobs */
+  const blob=(c,r,col)=>{ const g=ctx.createRadialGradient(c.x-camX,c.y-camY,r*.15,c.x-camX,c.y-camY,r);
+    g.addColorStop(0,col); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.fillStyle=g;
+    ctx.beginPath(); ctx.arc(c.x-camX,c.y-camY,r,0,6.29); ctx.fill(); };
+  blob(desert,desert.r,'#e8c97a'); blob(snow,snow.r,'#eef4fb');
+  blob(village,village.r,'#c9b18a'); blob({x:600,y:600},700,'#4c9950');
+  /* lake */
+  const lg=ctx.createRadialGradient(lake.x-camX-60,lake.y-camY-60,40,lake.x-camX,lake.y-camY,lake.r);
+  lg.addColorStop(0,'#7fd4f2'); lg.addColorStop(.75,'#3d9fd6'); lg.addColorStop(1,'#2b7fb8');
+  ctx.fillStyle=lg; ctx.beginPath(); ctx.arc(lake.x-camX,lake.y-camY,lake.r,0,6.29); ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=5; ctx.stroke();
+  const t=performance.now()/900;
+  ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.lineWidth=2;
+  for(let i=0;i<7;i++){ ctx.beginPath();
+    ctx.arc(lake.x-camX+Math.sin(t+i*2.1)*120, lake.y-camY+Math.cos(t*.8+i*1.7)*100, 26+((t*14+i*30)%46), 0, 6.29); ctx.stroke(); }
+  /* paths */
+  ctx.strokeStyle='rgba(214,188,140,.8)'; ctx.lineWidth=26; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(200-camX,1500-camY);
+  ctx.quadraticCurveTo(village.x-camX,village.y+180-camY,2400-camX,1500-camY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(village.x-camX,300-camY);
+  ctx.quadraticCurveTo(village.x+120-camX,village.y-camY,village.x-camX,2350-camY); ctx.stroke();
+  /* flowers */
+  for(const f of flowers){ const x=f.x-camX,y=f.y-camY;
+    if(x<-10||y<-10||x>W+10||y>H+10)continue;
+    ctx.fillStyle=f.c; ctx.beginPath(); ctx.arc(x,y,3,0,6.29); ctx.fill(); }
+}
+function drawTree(x,y,s,hue){
+  ctx.fillStyle='rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x+6,y+4,20*s,7*s,0,0,6.29); ctx.fill();
+  ctx.fillStyle='#6b4a2f'; ctx.fillRect(x-3*s,y-16*s,6*s,18*s);
+  for(const [ox,oy,r] of [[0,-42,26],[-18,-28,19],[18,-28,19],[0,-24,21]]){
+    ctx.fillStyle='hsl('+hue+',45%,'+(30+ (oy+42)/3)+'%)';
+    ctx.beginPath(); ctx.arc(x+ox*s,y+oy*s,r*s,0,6.29); ctx.fill();
+  }
+  ctx.fillStyle='rgba(255,255,220,.35)';
+  ctx.beginPath(); ctx.arc(x-8*s,y-50*s,9*s,0,6.29); ctx.fill();
+}
+function drawPine(x,y,s){
+  ctx.fillStyle='rgba(90,120,160,.3)'; ctx.beginPath(); ctx.ellipse(x+5,y+3,16*s,6*s,0,0,6.29); ctx.fill();
+  ctx.fillStyle='#5a4030'; ctx.fillRect(x-3*s,y-12*s,6*s,14*s);
+  for(let i=0;i<3;i++){ const w=(30-i*8)*s, top=y-(58-i*16)*s;
+    ctx.fillStyle=i?'#2e6b5e':'#357a68';
+    ctx.beginPath(); ctx.moveTo(x-w/2,top+30*s); ctx.lineTo(x+w/2,top+30*s); ctx.lineTo(x,top); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.85)';
+    ctx.beginPath(); ctx.moveTo(x-w*.22,top+13*s); ctx.lineTo(x+w*.22,top+13*s); ctx.lineTo(x,top); ctx.closePath(); ctx.fill(); }
+}
+function drawHouse(h,camX,camY){
+  const x=h.x-camX,y=h.y-camY;
+  ctx.fillStyle='rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x+8,y+h.h/2+6,h.w*.55,10,0,0,6.29); ctx.fill();
+  ctx.fillStyle='#f3e2c2'; ctx.fillRect(x-h.w/2,y-h.h/2,h.w,h.h);
+  ctx.fillStyle=h.roof; ctx.beginPath();
+  ctx.moveTo(x-h.w/2-10,y-h.h/2); ctx.lineTo(x+h.w/2+10,y-h.h/2); ctx.lineTo(x,y-h.h/2-38);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#7a4a2b'; ctx.fillRect(x-9,y+h.h/2-30,18,30);
+  ctx.fillStyle='#ffd166';
+  ctx.fillRect(x-h.w/2+10,y-12,14,14); ctx.fillRect(x+h.w/2-24,y-12,14,14);
+  ctx.strokeStyle='rgba(90,60,30,.6)'; ctx.lineWidth=2;
+  ctx.strokeRect(x-h.w/2+10,y-12,14,14); ctx.strokeRect(x+h.w/2-24,y-12,14,14);
+}
+function drawCrystal(c,camX,camY,t){
+  if(c.got)return;
+  const x=c.x-camX, y=c.y-camY+Math.sin(t*2+c.phase)*7;
+  const glow=ctx.createRadialGradient(x,y,2,x,y,58);
+  glow.addColorStop(0,'rgba(155,231,255,.75)'); glow.addColorStop(1,'rgba(155,231,255,0)');
+  ctx.fillStyle=glow; ctx.beginPath(); ctx.arc(x,y,58,0,6.29); ctx.fill();
+  ctx.save(); ctx.translate(x,y); ctx.rotate(Math.sin(t+c.phase)*.18);
+  const g=ctx.createLinearGradient(0,-30,0,30);
+  g.addColorStop(0,'#e8fbff'); g.addColorStop(.5,'#6fd3ff'); g.addColorStop(1,'#2b8fd6');
+  ctx.fillStyle=g; ctx.beginPath();
+  ctx.moveTo(0,-32); ctx.lineTo(15,-6); ctx.lineTo(8,28); ctx.lineTo(-8,28); ctx.lineTo(-15,-6);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=2; ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.75)'; ctx.beginPath();
+  ctx.moveTo(0,-32); ctx.lineTo(7,-6); ctx.lineTo(0,10); ctx.lineTo(-7,-6); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  /* beacon so crystals can be found across the vale */
+  ctx.fillStyle='rgba(155,231,255,.16)';
+  ctx.beginPath(); ctx.moveTo(x-7,y-30); ctx.lineTo(x+7,y-30); ctx.lineTo(x+22,y-230); ctx.lineTo(x-22,y-230);
+  ctx.closePath(); ctx.fill();
+}
+function drawPlayer(camX,camY){
+  const x=player.x-camX, y=player.y-camY;
+  const bob=Math.abs(Math.sin(player.step))*4;
+  ctx.fillStyle='rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x,y+20,17,6,0,0,6.29); ctx.fill();
+  /* cloak */
+  ctx.fillStyle='#7c4dbd'; ctx.beginPath();
+  ctx.moveTo(x-15,y+18-bob); ctx.quadraticCurveTo(x-17,y-16-bob,x,y-20-bob);
+  ctx.quadraticCurveTo(x+17,y-16-bob,x+15,y+18-bob); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#9a6fe0'; ctx.beginPath();
+  ctx.moveTo(x-9,y+18-bob); ctx.quadraticCurveTo(x-10,y-12-bob,x,y-16-bob);
+  ctx.quadraticCurveTo(x+10,y-12-bob,x+9,y+18-bob); ctx.closePath(); ctx.fill();
+  /* head + hood */
+  ctx.fillStyle='#ffd9b3'; ctx.beginPath(); ctx.arc(x,y-26-bob,11,0,6.29); ctx.fill();
+  ctx.fillStyle='#5b3596'; ctx.beginPath(); ctx.arc(x,y-29-bob,12.5,Math.PI*.95,Math.PI*2.05); ctx.fill();
+  ctx.fillStyle='#333';
+  ctx.beginPath(); ctx.arc(x+player.face*4-3.5,y-25-bob,1.7,0,6.29); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+player.face*4+3.5,y-25-bob,1.7,0,6.29); ctx.fill();
+  /* staff with glowing orb */
+  const sx=x+player.face*17, sy=y-6-bob;
+  ctx.strokeStyle='#7a4a2b'; ctx.lineWidth=4; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(sx,sy+22); ctx.lineTo(sx,sy-30); ctx.stroke();
+  const og=ctx.createRadialGradient(sx,sy-36,1,sx,sy-36,20);
+  og.addColorStop(0,'rgba(255,233,168,1)'); og.addColorStop(1,'rgba(255,201,94,0)');
+  ctx.fillStyle=og; ctx.beginPath(); ctx.arc(sx,sy-36,20,0,6.29); ctx.fill();
+  ctx.fillStyle='#ffe9a8'; ctx.beginPath(); ctx.arc(sx,sy-36,6,0,6.29); ctx.fill();
+}
+function drawMinimap(){
+  const s=168/WORLD;
+  mmx.fillStyle='#5da85c'; mmx.fillRect(0,0,168,168);
+  const dot=(c,col)=>{ mmx.fillStyle=col; mmx.beginPath();
+    mmx.arc(c.x*s,c.y*s,c.r*s,0,6.29); mmx.fill(); };
+  dot(desert,'#e8c97a'); dot(snow,'#eef4fb'); dot(lake,'#3d9fd6'); dot(village,'#c9b18a');
+  mmx.fillStyle='#9be7ff';
+  for(const c of crystals) if(!c.got){ mmx.beginPath(); mmx.arc(c.x*s,c.y*s,3,0,6.29); mmx.fill(); }
+  mmx.fillStyle='#fff'; mmx.strokeStyle='#7c4dbd'; mmx.lineWidth=2;
+  mmx.beginPath(); mmx.arc(player.x*s,player.y*s,4.5,0,6.29); mmx.fill(); mmx.stroke();
+  mmx.fillStyle='rgba(255,255,255,.9)'; mmx.font='bold 11px Georgia';
+  mmx.fillText('N',79,13);
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now;
+  update(dt);
+  const camX=Math.max(0,Math.min(WORLD-W,player.x-W/2));
+  const camY=Math.max(0,Math.min(WORLD-H,player.y-H/2));
+  ground(camX,camY);
+  /* y-sorted world objects */
+  const objs=[];
+  for(const t of trees) objs.push({y:t.y,f:()=>drawTree(t.x-camX,t.y-camY,t.s,t.hue)});
+  for(const p of pines) objs.push({y:p.y,f:()=>drawPine(p.x-camX,p.y-camY,p.s)});
+  for(const c of cacti) objs.push({y:c.y,f:()=>{
+    const x=c.x-camX,y=c.y-camY,s=c.s;
+    ctx.fillStyle='#3e8e5a';
+    ctx.beginPath(); ctx.roundRect(x-6*s,y-42*s,12*s,44*s,6*s); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(x-20*s,y-30*s,9*s,20*s,4*s); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(x+11*s,y-36*s,9*s,24*s,4*s); ctx.fill();
+    ctx.fillStyle='#ff8fab'; ctx.beginPath(); ctx.arc(x,y-44*s,5*s,0,6.29); ctx.fill(); }});
+  for(const r of rocks) objs.push({y:r.y,f:()=>{
+    const x=r.x-camX,y=r.y-camY;
+    ctx.fillStyle='#8d99a6'; ctx.beginPath();
+    ctx.ellipse(x,y,20*r.s,13*r.s,r.a,0,6.29); ctx.fill();
+    ctx.fillStyle='#aeb9c4'; ctx.beginPath();
+    ctx.ellipse(x-5*r.s,y-5*r.s,12*r.s,7*r.s,r.a,0,6.29); ctx.fill(); }});
+  for(const h of houses) objs.push({y:h.y+h.h/2,f:()=>drawHouse(h,camX,camY)});
+  for(const l of lamps) objs.push({y:l.y,f:()=>{
+    const x=l.x-camX,y=l.y-camY;
+    ctx.strokeStyle='#4a3520'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,y-34); ctx.stroke();
+    const g=ctx.createRadialGradient(x,y-40,1,x,y-40,26);
+    g.addColorStop(0,'rgba(255,209,102,.95)'); g.addColorStop(1,'rgba(255,209,102,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y-40,26,0,6.29); ctx.fill(); }});
+  const t=now/1000;
+  for(const c of crystals) objs.push({y:c.y+30,f:()=>drawCrystal(c,camX,camY,t)});
+  objs.push({y:player.y+20,f:()=>drawPlayer(camX,camY)});
+  objs.sort((a,b)=>a.y-b.y);
+  for(const o of objs) o.f();
+  /* particles */
+  for(let i=particles.length-1;i>=0;i--){ const p=particles[i];
+    p.life-=dt*1.1; if(p.life<=0){particles.splice(i,1);continue;}
+    p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=160*dt;
+    ctx.globalAlpha=Math.max(0,p.life); ctx.fillStyle=p.color;
+    ctx.beginPath(); ctx.arc(p.x-camX,p.y-camY,3.4,0,6.29); ctx.fill(); }
+  ctx.globalAlpha=1;
+  /* gentle vignette + dawn tint */
+  const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.42,W/2,H/2,Math.max(W,H)*.78);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(8,20,40,.38)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+  drawMinimap();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
